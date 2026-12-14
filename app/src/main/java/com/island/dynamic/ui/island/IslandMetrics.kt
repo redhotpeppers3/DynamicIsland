@@ -18,7 +18,21 @@ data class IslandMetrics(
     val idleW: Dp,
     val idleH: Dp,
     val fullW: Dp,
+    /** Width of opened (expanded) views. */
+    val openW: Dp,
 ) {
+    /** Distance from the island's top edge to just below the camera. */
+    val clearTop: Dp get() = maxOf(holeY + holeD / 2 - pillTop + 4.dp, 14.dp)
+
+    /** Inside an open view (which has [OpenPad] padding), where text under the camera starts. */
+    val textTop: Dp get() = maxOf(clearTop - OpenPad, 0.dp)
+
+    /**
+     * Height of an open view: side items sit beside the camera from the top, centred text
+     * starts just under it. Nothing more.
+     */
+    fun openHeight(text: Dp, side: Dp = 0.dp): Dp = OpenPad * 2 + maxOf(side, textTop + text)
+
     /** Compact and expanded shapes are hung from here; the camera sits in their top middle. */
     val pillTop: Dp get() = maxOf(holeY - pillH / 2, 1.dp)
     val idleTop: Dp get() = maxOf(holeY - idleH / 2, 0.dp)
@@ -33,6 +47,8 @@ data class IslandMetrics(
     }
 
     companion object {
+        val OpenPad = 10.dp
+
         fun from(cfg: IslandConfig, screen: ScreenInfo): IslandMetrics {
             val hole = if (cfg.autoAlign) screen.hole else null
             val holeD = hole?.diameterDp ?: cfg.holeSizeDp
@@ -55,6 +71,7 @@ data class IslandMetrics(
                 idleW = idleW.dp,
                 idleH = idleH.dp,
                 fullW = fullW.dp,
+                openW = cfg.openWidthDp.coerceIn(minOf(cfg.compactWidthDp, fullW), fullW).dp,
             )
         }
     }

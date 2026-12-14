@@ -85,10 +85,10 @@ internal fun FaceIdView(alert: IslandAlert.Face, m: IslandMetrics, photo: Bitmap
         }
     }
 
-    Box(Modifier.fillMaxSize().padding(top = m.pillH * 0.45f), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().padding(top = m.clearTop, bottom = 12.dp), contentAlignment = Alignment.Center) {
         if (!showPhoto) {
             Canvas(
-                Modifier.size(64.dp).graphicsLayer {
+                Modifier.size(52.dp).graphicsLayer {
                     val s = if (alert.success) 1f else breathe
                     scaleX = s; scaleY = s
                     rotationY = wobble.value * 3f
@@ -102,10 +102,10 @@ internal fun FaceIdView(alert: IslandAlert.Face, m: IslandMetrics, photo: Bitmap
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 val image = remember(photo) { photo?.asImageBitmap() }
                 if (image != null) {
-                    Image(image, null, Modifier.size(64.dp).clip(CircleShape), contentScale = ContentScale.Crop)
+                    Image(image, null, Modifier.size(38.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                 }
-                Spacer(Modifier.height(6.dp))
-                IText(if (name.isBlank()) "Welcome back" else "Hi, $name", 13.sp, weight = FontWeight.SemiBold)
+                Spacer(Modifier.height(3.dp))
+                IText(if (name.isBlank()) "Welcome back" else "Hi, $name", 12.sp, weight = FontWeight.SemiBold)
             }
         }
     }

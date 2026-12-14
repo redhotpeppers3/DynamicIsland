@@ -240,36 +240,37 @@ internal fun CompactMediaView(media: MediaInfo, m: IslandMetrics) {
     }
 }
 
+internal fun mediaExpandedHeight(m: IslandMetrics) = m.openHeight(text = 42.dp, side = 48.dp) + 74.dp
+
 @Composable
 internal fun ExpandedMediaView(media: MediaInfo, m: IslandMetrics, actions: IslandActions) {
     val controls = actions.media
-    // Text that sits in the middle starts below the camera.
-    val textTop = (m.pillH - 20.dp).coerceAtLeast(4.dp)
-    Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
+    // Art sits beside the camera; text in the middle starts just under it.
+    val textTop = m.textTop
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = IslandMetrics.OpenPad)) {
         Row(verticalAlignment = Alignment.Top) {
-            AlbumArt(media, 58.dp, 14.dp)
-            Column(Modifier.weight(1f).padding(start = 14.dp, end = 10.dp, top = textTop)) {
+            AlbumArt(media, 48.dp, 12.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 10.dp, top = textTop)) {
                 IText(media.title.ifBlank { "Not Playing" }, 15.sp, weight = FontWeight.SemiBold)
                 IText(media.artist, 14.sp, color = Ios.Gray)
             }
             Waveform(
                 media.isPlaying, Color(media.accent),
-                Modifier.padding(top = textTop + 6.dp).size(28.dp, 20.dp),
+                Modifier.padding(top = 14.dp).size(26.dp, 18.dp),
             )
         }
         Spacer(Modifier.weight(1f))
         ProgressRow(media) { controls?.seekTo(it) }
-        Spacer(Modifier.height(6.dp))
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PressableIcon(Icons.Rounded.FastRewind, 40.dp) { controls?.previous() }
-            PressableIcon(if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 48.dp) {
+            PressableIcon(Icons.Rounded.FastRewind, 36.dp) { controls?.previous() }
+            PressableIcon(if (media.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, 44.dp) {
                 controls?.playPause()
             }
-            PressableIcon(Icons.Rounded.FastForward, 40.dp) { controls?.next() }
+            PressableIcon(Icons.Rounded.FastForward, 36.dp) { controls?.next() }
         }
     }
 }
@@ -291,7 +292,7 @@ private fun ProgressRow(media: MediaInfo, onSeek: (Long) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         IText(formatDuration(shown), 11.sp, Ios.Gray, FontWeight.Medium, Modifier.width(42.dp))
         Box(
-            Modifier.weight(1f).height(26.dp)
+            Modifier.weight(1f).height(24.dp)
                 .pointerInput(duration) {
                     if (duration <= 0) return@pointerInput
                     detectHorizontalDragGestures(
@@ -342,25 +343,28 @@ internal fun CompactCallView(call: CallInfo, m: IslandMetrics) {
     }
 }
 
+internal fun callHeight(m: IslandMetrics, incoming: Boolean) =
+    m.openHeight(text = if (incoming) 42.dp else 60.dp, side = 44.dp)
+
 @Composable
 internal fun CallView(call: CallInfo, m: IslandMetrics, actions: IslandActions, incoming: Boolean) {
     val seconds = rememberCallSeconds(call.startedAt)
     Row(
-        Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = IslandMetrics.OpenPad),
+        verticalAlignment = Alignment.Top,
     ) {
-        Avatar(call.caller, call.avatar, 48.dp)
-        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, top = (m.pillH * 0.35f))) {
+        Avatar(call.caller, call.avatar, 44.dp)
+        Column(Modifier.weight(1f).padding(start = 10.dp, end = 8.dp, top = m.textTop)) {
             IText(if (incoming) "Incoming call" else "Ongoing call", 13.sp, Ios.Gray)
             IText(call.caller, 17.sp, weight = FontWeight.SemiBold)
             if (!incoming) IText(formatDuration(seconds * 1000), 13.sp, Ios.Green, FontWeight.Medium)
         }
         if (incoming) {
-            PressableIcon(Icons.Rounded.CallEnd, 48.dp, background = Ios.Red) { actions.decline(call) }
-            Spacer(Modifier.width(12.dp))
-            PressableIcon(Icons.Rounded.Call, 48.dp, background = Ios.Green) { actions.answer(call) }
+            PressableIcon(Icons.Rounded.CallEnd, 44.dp, background = Ios.Red) { actions.decline(call) }
+            Spacer(Modifier.width(10.dp))
+            PressableIcon(Icons.Rounded.Call, 44.dp, background = Ios.Green) { actions.answer(call) }
         } else {
-            PressableIcon(Icons.Rounded.CallEnd, 48.dp, background = Ios.Red) { actions.hangUp(call) }
+            PressableIcon(Icons.Rounded.CallEnd, 44.dp, background = Ios.Red) { actions.hangUp(call) }
         }
     }
 }
@@ -456,16 +460,16 @@ internal fun ChargingView(alert: IslandAlert.Charging, m: IslandMetrics) {
 @Composable
 internal fun LowBatteryView(alert: IslandAlert.LowBattery, m: IslandMetrics) {
     Row(
-        Modifier.fillMaxSize().padding(horizontal = 22.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = IslandMetrics.OpenPad),
+        verticalAlignment = Alignment.Top,
     ) {
-        Column(Modifier.weight(1f).padding(top = m.pillH * 0.35f)) {
+        Column(Modifier.weight(1f).padding(top = m.textTop)) {
             IText("Low Battery", 16.sp, weight = FontWeight.SemiBold)
             IText("${alert.level}% remaining", 14.sp, Ios.Gray)
         }
         IText("${alert.level}%", 15.sp, Ios.Red, FontWeight.SemiBold)
         Spacer(Modifier.width(8.dp))
-        BatteryGlyph(alert.level, Ios.Red, Modifier.size(38.dp, 18.dp))
+        BatteryGlyph(alert.level, Ios.Red, Modifier.padding(top = 2.dp).size(34.dp, 16.dp))
     }
 }
 
@@ -474,10 +478,10 @@ internal fun NotificationView(alert: IslandAlert.Notification, m: IslandMetrics)
     val icon = remember(alert.icon) { alert.icon?.asImageBitmap() }
     val appIcon = remember(alert.appIcon) { alert.appIcon?.asImageBitmap() }
     Row(
-        Modifier.fillMaxSize().padding(start = 14.dp, end = 18.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxSize().padding(start = 12.dp, end = 14.dp, top = IslandMetrics.OpenPad, bottom = IslandMetrics.OpenPad),
+        verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.size(46.dp)) {
+        Box(Modifier.size(40.dp)) {
             when {
                 icon != null -> Image(icon, null, Modifier.fillMaxSize().clip(CircleShape), contentScale = ContentScale.Crop)
                 appIcon != null -> Image(appIcon, null, Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)))
@@ -487,11 +491,11 @@ internal fun NotificationView(alert: IslandAlert.Notification, m: IslandMetrics)
             if (icon != null && appIcon != null) {
                 Image(
                     appIcon, null,
-                    Modifier.size(18.dp).align(Alignment.BottomEnd).clip(RoundedCornerShape(5.dp)),
+                    Modifier.size(16.dp).align(Alignment.BottomEnd).clip(RoundedCornerShape(4.dp)),
                 )
             }
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp, top = m.pillH * 0.4f)) {
+        Column(Modifier.weight(1f).padding(start = 10.dp, top = m.textTop)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IText(alert.title, 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(6.dp))

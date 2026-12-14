@@ -209,8 +209,8 @@ class IslandOverlay(private val context: Context) {
     }
 
     private companion object {
-        const val H_MARGIN_DP = 14f   // room for horizontal spring overshoot
-        const val B_MARGIN_DP = 22f   // room for vertical overshoot, press bounce, swipe target
+        const val H_MARGIN_DP = 8f    // room for horizontal spring overshoot
+        const val B_MARGIN_DP = 12f   // room for vertical overshoot, press bounce, swipe target
         const val SETTLE_MS = 850L
     }
 }

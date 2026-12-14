@@ -235,7 +235,7 @@ internal fun SearchPanel(m: IslandMetrics, config: IslandConfig, actions: Island
     }
     val results = remember(query, apps, config) { SearchProvider.search(query, apps, config) }
 
-    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = m.pillH + 6.dp, bottom = 10.dp)) {
+    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = m.clearTop, bottom = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp)).background(Ios.Fill)

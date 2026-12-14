@@ -328,6 +328,8 @@ private fun CameraPage(config: IslandConfig) {
     Group {
         SliderRow("Height", config.pillHeightDp, 24f..56f) { v -> set { it.copy(pillHeightDp = v) } }
         SliderRow("Compact width", config.compactWidthDp, 120f..340f) { v -> set { it.copy(compactWidthDp = v) } }
+        SliderRow("Open width", config.openWidthDp, 220f..440f) { v -> set { it.copy(openWidthDp = v) } }
+        Footer("Open views are only as tall as they need to be to clear your camera.", inside = true)
         TextButton(onClick = { set { IslandConfig(enabled = it.enabled, blockedApps = it.blockedApps) } }, modifier = Modifier.padding(start = 6.dp, bottom = 6.dp)) {
             Text("Reset everything to defaults")
         }

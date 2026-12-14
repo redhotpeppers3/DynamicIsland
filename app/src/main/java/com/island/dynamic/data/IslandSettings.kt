@@ -44,6 +44,7 @@ data class IslandConfig(
     val holePaddingDp: Float = 2f,    // how much the resting circle covers around the lens
     val pillHeightDp: Float = 36f,
     val compactWidthDp: Float = 210f,
+    val openWidthDp: Float = 340f,
     val idleStyle: IdleStyle = IdleStyle.Camera,
     val idlePillWidthDp: Float = 112f,
 

@@ -171,34 +171,35 @@ internal fun MinimalView(activity: LiveActivity, size: Dp) {
 // ------------------------------------------------------------------ expanded
 
 internal fun ongoingExpandedHeight(info: OngoingInfo, m: IslandMetrics): Dp {
-    var h = 64.dp + m.pillH * 0.6f
-    if (info.progress != null) h += 20.dp
-    if (info.actions.isNotEmpty()) h += 52.dp
+    val showText = info.text.isNotBlank() && info.kind != OngoingKind.Timer
+    var h = m.openHeight(text = if (showText) 60.dp else 40.dp, side = 42.dp)
+    if (info.progress != null) h += 16.dp
+    if (info.actions.isNotEmpty()) h += 46.dp
     return h
 }
 
 @Composable
 internal fun OngoingExpanded(info: OngoingInfo, m: IslandMetrics, actions: IslandActions) {
     val accent = info.color()
-    val textTop = (m.pillH - 18.dp).coerceAtLeast(0.dp)
-    Column(Modifier.fillMaxSize().padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 14.dp)) {
+    val textTop = m.textTop
+    Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = IslandMetrics.OpenPad)) {
         Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(42.dp), contentAlignment = Alignment.Center) {
                 if (info.kind == OngoingKind.Generic || info.kind == OngoingKind.Progress) {
-                    BitmapIcon(info.icon ?: info.appIcon, 46.dp, 11.dp)
+                    BitmapIcon(info.icon ?: info.appIcon, 42.dp, 10.dp)
                 } else {
-                    OngoingLeading(info, 40.dp)
+                    OngoingLeading(info, 36.dp)
                 }
             }
-            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, top = textTop)) {
+            Column(Modifier.weight(1f).padding(start = 10.dp, end = 8.dp, top = textTop)) {
                 IText(info.appName, 12.sp, Ios.Gray)
                 IText(info.title, 16.sp, weight = FontWeight.SemiBold)
-                if (info.text.isNotBlank() && info.kind != OngoingKind.Timer) IText(info.text, 14.sp, Color(0xFFD1D1D6), maxLines = 2)
+                if (info.text.isNotBlank() && info.kind != OngoingKind.Timer) IText(info.text, 14.sp, Color(0xFFD1D1D6))
             }
-            Box(Modifier.padding(top = textTop + 4.dp)) {
+            Box(Modifier.padding(top = 4.dp)) {
                 when (info.kind) {
                     OngoingKind.Timer, OngoingKind.Elapsed ->
-                        ChronoText(info, 28.sp, if (info.kind == OngoingKind.Timer) Ios.Orange else Color.White, FontWeight.Light)
+                        ChronoText(info, 24.sp, if (info.kind == OngoingKind.Timer) Ios.Orange else Color.White, FontWeight.Light)
                     OngoingKind.Progress -> info.progress?.takeIf { it >= 0f }?.let {
                         IText("${(it * 100).roundToInt()}%", 17.sp, accent, FontWeight.SemiBold)
                     }
@@ -207,7 +208,7 @@ internal fun OngoingExpanded(info: OngoingInfo, m: IslandMetrics, actions: Islan
             }
         }
         info.progress?.let { p ->
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
             Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.18f))) {
                 if (p >= 0f) Box(Modifier.fillMaxWidth(p).fillMaxHeight().background(accent))
             }
@@ -217,7 +218,7 @@ internal fun OngoingExpanded(info: OngoingInfo, m: IslandMetrics, actions: Islan
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 info.actions.forEach { a ->
                     Box(
-                        Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
+                        Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(18.dp))
                             .background(Ios.Fill2).clickable { actions.action(a) },
                         contentAlignment = Alignment.Center,
                     ) { IText(a.title, 14.sp, weight = FontWeight.SemiBold) }

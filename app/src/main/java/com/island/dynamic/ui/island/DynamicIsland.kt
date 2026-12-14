@@ -75,29 +75,32 @@ sealed interface IslandContent {
 
 internal fun IslandContent.size(m: IslandMetrics): DpSize = when (this) {
     IslandContent.Idle -> DpSize(m.idleW, m.idleH)
-    IslandContent.Search -> DpSize(m.fullW, 410.dp)
+    IslandContent.Search -> DpSize(maxOf(m.openW, minOf(m.fullW, 340.dp)), 380.dp)
     is IslandContent.Compact -> DpSize(m.compactW, m.pillH)
     is IslandContent.Expanded -> {
         val h = when (val a = activity) {
-            is LiveActivity.Media -> 162.dp + m.pillH
-            is LiveActivity.Call -> 50.dp + m.pillH
+            is LiveActivity.Media -> mediaExpandedHeight(m)
+            is LiveActivity.Call -> callHeight(m, incoming = false)
             is LiveActivity.Ongoing -> ongoingExpandedHeight(a.info, m)
         }
-        DpSize(m.fullW, if (count > 1) h + 10.dp else h)
+        DpSize(m.openW, if (count > 1) h + 8.dp else h)
     }
-    is IslandContent.IncomingCall -> DpSize(m.fullW, 50.dp + m.pillH)
+    is IslandContent.IncomingCall -> DpSize(m.openW, callHeight(m, incoming = true))
     is IslandContent.Alert -> when (alert) {
-        is IslandAlert.Silent -> DpSize(minOf(m.compactW + 28.dp, m.fullW), m.pillH)
-        is IslandAlert.Charging -> DpSize(minOf(m.compactW + 48.dp, m.fullW), m.pillH)
-        is IslandAlert.Bluetooth -> DpSize(minOf(m.compactW + 70.dp, m.fullW), m.pillH)
-        is IslandAlert.Focus -> DpSize(minOf(m.compactW + 40.dp, m.fullW), m.pillH)
+        is IslandAlert.Silent -> DpSize(minOf(m.compactW + 28.dp, m.openW), m.pillH)
+        is IslandAlert.Charging -> DpSize(minOf(m.compactW + 48.dp, m.openW), m.pillH)
+        is IslandAlert.Bluetooth -> DpSize(minOf(m.compactW + 70.dp, m.openW), m.pillH)
+        is IslandAlert.Focus -> DpSize(minOf(m.compactW + 40.dp, m.openW), m.pillH)
         is IslandAlert.Lock -> DpSize(m.compactW, m.pillH)
         is IslandAlert.Face -> {
-            val s = maxOf(150.dp, m.pillH * 3.6f)
-            DpSize(s, s)
+            val h = m.clearTop + 56.dp + 12.dp
+            DpSize(maxOf(h, 112.dp), h)
         }
-        is IslandAlert.LowBattery -> DpSize(m.fullW, 50.dp + m.pillH)
-        is IslandAlert.Notification -> DpSize(m.fullW, 54.dp + m.pillH)
+        is IslandAlert.LowBattery -> DpSize(m.openW, m.openHeight(text = 42.dp))
+        is IslandAlert.Notification -> DpSize(
+            m.openW,
+            m.openHeight(text = if (alert.text.isBlank()) 22.dp else 42.dp, side = 40.dp),
+        )
     }
 }
 
