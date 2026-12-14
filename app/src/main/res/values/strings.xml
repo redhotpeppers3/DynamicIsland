@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Island</string>
+    <string name="accessibility_label">Dynamic Island</string>
+    <string name="accessibility_description">Draws the Dynamic Island on top of the status bar around your front camera. Island does not read or collect anything on your screen.</string>
+</resources>
