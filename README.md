@@ -6,20 +6,37 @@ spring morphing.
 
 ## What it does
 
-| State | Compact (around camera) | Expanded (long-press / swipe down) |
-|---|---|---|
-| **Now playing** (any app with a MediaSession: Spotify, YT Music, podcasts…) | Album art left, waveform right, tinted with the art's colour | Art, title, artist, scrubbable progress bar, ⏮ ⏯ ⏭ |
-| **Calls** (phone + VoIP using call notifications) | Green phone + running timer, green waveform | Caller, timer, hang-up button |
-| **Incoming call** | Expands on its own | Caller with Decline / Accept |
-| **Music + call together** | Island splits off a small circle for the music, like iOS | — |
-| **Notifications** | Drops down as a banner for 4.5 s (avatar, app badge, title, text) | Tap opens it, swipe up dismisses |
-| **Charging** | "Charging  84% 🔋" pill for 3 s | — |
-| **Low battery** | "Low Battery / 20% remaining" banner | — |
-| **Silent / vibrate / ring** | Red bell that wiggles + "Silent" | — |
+When nothing is happening the island hides inside your camera hole. Anything that happens
+**grows out of the camera** with iOS-style springs, then shrinks back into it.
 
-Gestures follow iOS: **tap** opens the app, **long-press** (with a haptic) or **swipe down**
-expands, **swipe up** or **tap anywhere else** collapses. The island also bounces slightly
-when you press it.
+**Live activities**: up to two show at once (the second splits off as a small circle).
+Expand one and swipe sideways to page through the rest.
+
+| Activity | Compact | Expanded |
+|---|---|---|
+| Now playing (any media app) | Album art + waveform in the album's colour | Art, title, scrubber, ⏮ ⏯ ⏭ |
+| Calls (phone + VoIP) | Green phone + timer | Caller, timer, hang up / Decline + Accept |
+| Timers & stopwatches | Orange timer counting | Big timer + the app's buttons (Pause, Cancel…) |
+| Navigation (Maps etc.) | Turn arrow + distance | Next instruction |
+| Downloads & progress | Progress ring | Title, % and bar |
+| Other ongoing apps (opt-in) | App icon + title | Title, text and the app's buttons |
+
+**Alerts**: notifications (previews hidden when locked), charging, low battery,
+silent/vibrate, Bluetooth headphones with battery, Do Not Disturb.
+
+**Lock screen**: a Face ID-style scan when the screen turns on locked, which turns into a
+checkmark (and your photo, if you set one) when you unlock. A padlock appears otherwise.
+It's an animation only; your phone's own lock does the unlocking.
+
+**Search**: swipe down from the camera for Spotlight-style search covering apps, settings
+shortcuts, a calculator and web search.
+
+**Gestures**: tap opens the app. Long-press or swipe down expands. Swipe sideways switches
+activities. Tap the circle to swap. Swipe up or tap outside closes.
+
+**Settings**: camera auto-alignment with fine nudges (or manual placement), idle style,
+sizes, bounce and speed, timings, every activity and alert on or off, lock-screen photo and
+name, search engine and sources, and per-app on/off.
 
 ## Build
 
@@ -69,8 +86,9 @@ Tuning the feel: the springs are `WidthSpring` / `HeightSpring` at the top of
 
 ## Limitations
 
-* Android can't put content *under* the camera hole, so the island is drawn around it.
-  On a centred punch-hole it looks like the iPhone. On a corner camera, move it with the sliders.
+* The camera position comes from the cutout your phone reports (exact on Android 12+).
+  If yours reports nothing, turn off "Follow camera automatically" and place it by hand.
+* With a corner camera, wide views slide toward the middle so they stay on screen.
 * Fullscreen video: the island stays visible in portrait unless you turn it off. It hides in
   landscape by default.
 * Answer/Decline for calls uses the dialer's own notification buttons. Most dialers

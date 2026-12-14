@@ -3,6 +3,7 @@ package com.island.dynamic.service
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.view.accessibility.AccessibilityEvent
+import com.island.dynamic.data.IslandRepository
 import com.island.dynamic.data.IslandSettings
 import com.island.dynamic.overlay.IslandOverlay
 import kotlinx.coroutines.Job
@@ -38,7 +39,13 @@ class IslandAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    /** Tracks the full-screen app in front, so its own live activity can step aside (like iOS). */
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || !event.isFullScreen) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == "com.android.systemui") return
+        IslandRepository.setForeground(if (pkg == packageName) null else pkg)
+    }
     override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {

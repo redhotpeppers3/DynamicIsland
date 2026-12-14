@@ -91,12 +91,14 @@ internal object Ios {
     val Gray = Color(0xFF8E8E93)
     val Fill = Color(0xFF2C2C2E)
     val Fill2 = Color(0xFF3A3A3C)
+    val Blue = Color(0xFF0A84FF)
+    val Purple = Color(0xFF5E5CE6)
 }
 
 // ------------------------------------------------------------------ shared bits
 
 @Composable
-private fun IText(
+internal fun IText(
     text: String, size: TextUnit, color: Color = Color.White, weight: FontWeight = FontWeight.Normal,
     modifier: Modifier = Modifier, align: TextAlign? = null, maxLines: Int = 1,
 ) = Text(
@@ -160,7 +162,7 @@ internal fun MinimalMedia(media: MediaInfo, size: Dp) {
 }
 
 @Composable
-private fun PressableIcon(
+internal fun PressableIcon(
     icon: ImageVector, size: Dp, tint: Color = Color.White,
     background: Color? = null, onClick: () -> Unit,
 ) {
@@ -197,7 +199,7 @@ private fun rememberCallSeconds(startedAt: Long): Long {
 }
 
 @Composable
-private fun Avatar(name: String, bitmap: android.graphics.Bitmap?, size: Dp) {
+internal fun Avatar(name: String, bitmap: android.graphics.Bitmap?, size: Dp) {
     val image = remember(bitmap) { bitmap?.asImageBitmap() }
     Box(
         Modifier.size(size).clip(CircleShape)
@@ -217,7 +219,7 @@ private fun Avatar(name: String, bitmap: android.graphics.Bitmap?, size: Dp) {
 
 @Composable
 internal fun CompactMediaView(media: MediaInfo, m: IslandMetrics) {
-    val h = m.idleH
+    val h = m.pillH
     Row(
         Modifier.fillMaxSize().padding(horizontal = h * 0.2f),
         verticalAlignment = Alignment.CenterVertically,
@@ -232,7 +234,7 @@ internal fun CompactMediaView(media: MediaInfo, m: IslandMetrics) {
 internal fun ExpandedMediaView(media: MediaInfo, m: IslandMetrics, actions: IslandActions) {
     val controls = actions.media
     // Text that sits in the middle starts below the camera.
-    val textTop = (m.idleH - 20.dp).coerceAtLeast(4.dp)
+    val textTop = (m.pillH - 20.dp).coerceAtLeast(4.dp)
     Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
         Row(verticalAlignment = Alignment.Top) {
             AlbumArt(media, 58.dp, 14.dp)
@@ -315,7 +317,7 @@ private fun ProgressRow(media: MediaInfo, onSeek: (Long) -> Unit) {
 
 @Composable
 internal fun CompactCallView(call: CallInfo, m: IslandMetrics) {
-    val h = m.idleH
+    val h = m.pillH
     val seconds = rememberCallSeconds(call.startedAt)
     Row(
         Modifier.fillMaxSize().padding(horizontal = h * 0.3f),
@@ -337,7 +339,7 @@ internal fun CallView(call: CallInfo, m: IslandMetrics, actions: IslandActions, 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(call.caller, call.avatar, 48.dp)
-        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, top = (m.idleH * 0.35f))) {
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp, top = (m.pillH * 0.35f))) {
             IText(if (incoming) "Incoming call" else "Ongoing call", 13.sp, Ios.Gray)
             IText(call.caller, 17.sp, weight = FontWeight.SemiBold)
             if (!incoming) IText(formatDuration(seconds * 1000), 13.sp, Ios.Green, FontWeight.Medium)
@@ -356,7 +358,7 @@ internal fun CallView(call: CallInfo, m: IslandMetrics, actions: IslandActions, 
 
 @Composable
 internal fun SilentView(alert: IslandAlert.Silent, m: IslandMetrics) {
-    val h = m.idleH
+    val h = m.pillH
     val rotation = remember { Animatable(0f) }
     LaunchedEffect(alert.id) {
         rotation.animateTo(0f, keyframes {
@@ -397,7 +399,7 @@ internal fun SilentView(alert: IslandAlert.Silent, m: IslandMetrics) {
 }
 
 @Composable
-private fun BatteryGlyph(level: Int, color: Color, modifier: Modifier) {
+internal fun BatteryGlyph(level: Int, color: Color, modifier: Modifier) {
     val fill = remember { Animatable(0f) }
     LaunchedEffect(level) { fill.animateTo(level / 100f, tween(700, easing = FastOutSlowInEasing)) }
     Canvas(modifier) {
@@ -427,7 +429,7 @@ private fun BatteryGlyph(level: Int, color: Color, modifier: Modifier) {
 
 @Composable
 internal fun ChargingView(alert: IslandAlert.Charging, m: IslandMetrics) {
-    val h = m.idleH
+    val h = m.pillH
     Row(
         Modifier.fillMaxSize().padding(horizontal = h * 0.42f),
         verticalAlignment = Alignment.CenterVertically,
@@ -446,7 +448,7 @@ internal fun LowBatteryView(alert: IslandAlert.LowBattery, m: IslandMetrics) {
         Modifier.fillMaxSize().padding(horizontal = 22.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f).padding(top = m.idleH * 0.35f)) {
+        Column(Modifier.weight(1f).padding(top = m.pillH * 0.35f)) {
             IText("Low Battery", 16.sp, weight = FontWeight.SemiBold)
             IText("${alert.level}% remaining", 14.sp, Ios.Gray)
         }
@@ -478,7 +480,7 @@ internal fun NotificationView(alert: IslandAlert.Notification, m: IslandMetrics)
                 )
             }
         }
-        Column(Modifier.weight(1f).padding(start = 12.dp, top = m.idleH * 0.4f)) {
+        Column(Modifier.weight(1f).padding(start = 12.dp, top = m.pillH * 0.4f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IText(alert.title, 15.sp, weight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
                 Spacer(Modifier.width(6.dp))

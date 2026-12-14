@@ -1,8 +1,10 @@
 package com.island.dynamic.ui.island
 
+import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -13,12 +15,15 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -45,11 +50,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.island.dynamic.data.CallInfo
 import com.island.dynamic.data.IslandAlert
 import com.island.dynamic.data.IslandConfig
 import com.island.dynamic.data.IslandState
-import com.island.dynamic.data.MediaInfo
+import com.island.dynamic.data.LiveActivity
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 
@@ -58,110 +62,138 @@ sealed interface IslandContent {
     val key: Any
 
     data object Idle : IslandContent { override val key: Any get() = "idle" }
-    data class CompactMedia(val media: MediaInfo) : IslandContent { override val key: Any get() = "c-media" }
-    data class ExpandedMedia(val media: MediaInfo) : IslandContent { override val key: Any get() = "e-media" }
-    data class CompactCall(val call: CallInfo) : IslandContent { override val key: Any get() = "c-call" }
-    data class ExpandedCall(val call: CallInfo) : IslandContent { override val key: Any get() = "e-call" }
-    data class IncomingCall(val call: CallInfo) : IslandContent { override val key: Any get() = "i-call" }
-    data class Alert(val alert: IslandAlert) : IslandContent { override val key: Any get() = "alert-${alert.id}" }
-}
-
-internal data class IslandMetrics(val idleW: Dp, val idleH: Dp, val fullW: Dp) {
-    /** Width of each leading / trailing compact region (beside the camera). */
-    val side: Dp get() = maxOf(idleH * 1.5f, 46.dp)
-    val compactW: Dp get() = minOf(idleW + side * 2, fullW)
+    data object Search : IslandContent { override val key: Any get() = "search" }
+    data class Compact(val activity: LiveActivity) : IslandContent { override val key: Any get() = "c-${activity.key}" }
+    data class Expanded(val activity: LiveActivity, val index: Int, val count: Int) : IslandContent {
+        override val key: Any get() = "e-${activity.key}"
+    }
+    data class IncomingCall(val activity: LiveActivity.Call) : IslandContent { override val key: Any get() = "i-call" }
+    data class Alert(val alert: IslandAlert) : IslandContent { override val key: Any get() = alert.contentKey }
 }
 
 internal fun IslandContent.size(m: IslandMetrics): DpSize = when (this) {
     IslandContent.Idle -> DpSize(m.idleW, m.idleH)
-    is IslandContent.CompactMedia, is IslandContent.CompactCall -> DpSize(m.compactW, m.idleH)
-    is IslandContent.ExpandedMedia -> DpSize(m.fullW, 162.dp + m.idleH)
-    is IslandContent.ExpandedCall, is IslandContent.IncomingCall -> DpSize(m.fullW, 50.dp + m.idleH)
+    IslandContent.Search -> DpSize(m.fullW, 410.dp)
+    is IslandContent.Compact -> DpSize(m.compactW, m.pillH)
+    is IslandContent.Expanded -> {
+        val h = when (val a = activity) {
+            is LiveActivity.Media -> 162.dp + m.pillH
+            is LiveActivity.Call -> 50.dp + m.pillH
+            is LiveActivity.Ongoing -> ongoingExpandedHeight(a.info, m)
+        }
+        DpSize(m.fullW, if (count > 1) h + 10.dp else h)
+    }
+    is IslandContent.IncomingCall -> DpSize(m.fullW, 50.dp + m.pillH)
     is IslandContent.Alert -> when (alert) {
-        is IslandAlert.Silent -> DpSize(minOf(m.compactW + 28.dp, m.fullW), m.idleH)
-        is IslandAlert.Charging -> DpSize(minOf(m.compactW + 48.dp, m.fullW), m.idleH)
-        is IslandAlert.LowBattery -> DpSize(m.fullW, 50.dp + m.idleH)
-        is IslandAlert.Notification -> DpSize(m.fullW, 54.dp + m.idleH)
+        is IslandAlert.Silent -> DpSize(minOf(m.compactW + 28.dp, m.fullW), m.pillH)
+        is IslandAlert.Charging -> DpSize(minOf(m.compactW + 48.dp, m.fullW), m.pillH)
+        is IslandAlert.Bluetooth -> DpSize(minOf(m.compactW + 70.dp, m.fullW), m.pillH)
+        is IslandAlert.Focus -> DpSize(minOf(m.compactW + 40.dp, m.fullW), m.pillH)
+        is IslandAlert.Lock -> DpSize(m.compactW, m.pillH)
+        is IslandAlert.Face -> {
+            val s = maxOf(150.dp, m.pillH * 3.6f)
+            DpSize(s, s)
+        }
+        is IslandAlert.LowBattery -> DpSize(m.fullW, 50.dp + m.pillH)
+        is IslandAlert.Notification -> DpSize(m.fullW, 54.dp + m.pillH)
     }
 }
 
-internal fun resolveContent(state: IslandState, expanded: Boolean, config: IslandConfig): IslandContent {
-    val media = state.media?.takeIf { config.showMedia }
-    val call = state.call
+internal fun resolveContent(state: IslandState, visible: List<LiveActivity>, primary: LiveActivity?): IslandContent {
+    if (IslandUi.searchOpen) return IslandContent.Search
     state.alert?.let { return IslandContent.Alert(it) }
-    if (call?.incoming == true) return IslandContent.IncomingCall(call)
-    if (expanded) {
-        call?.let { return IslandContent.ExpandedCall(it) }
-        media?.let { return IslandContent.ExpandedMedia(it) }
+    visible.firstOrNull { it is LiveActivity.Call && it.info.incoming }?.let {
+        return IslandContent.IncomingCall(it as LiveActivity.Call)
     }
-    call?.let { return IslandContent.CompactCall(it) }
-    media?.let { return IslandContent.CompactMedia(it) }
+    if (primary != null) {
+        if (IslandUi.expanded) return IslandContent.Expanded(primary, visible.indexOf(primary), visible.size)
+        return IslandContent.Compact(primary)
+    }
     return IslandContent.Idle
 }
 
-// iOS-like springs: quick, with a small overshoot when growing.
-private val WidthSpring = spring<Dp>(dampingRatio = 0.68f, stiffness = 330f)
-private val HeightSpring = spring<Dp>(dampingRatio = 0.74f, stiffness = 360f)
-private val MaxCorner = 44.dp
+private const val MaxCornerDp = 44f
 
+/**
+ * The island. Positioned in screen coordinates: its window is centred horizontally on the screen
+ * and starts at the very top, so [IslandMetrics] values map straight onto the display.
+ */
 @Composable
 fun DynamicIsland(
     state: IslandState,
     config: IslandConfig,
-    screenWidth: Dp,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
+    m: IslandMetrics,
+    photo: Bitmap?,
     actions: IslandActions,
     modifier: Modifier = Modifier,
-    onTargetSize: (Dp, Dp) -> Unit = { _, _ -> },
+    onBounds: (left: Dp, right: Dp, bottom: Dp) -> Unit = { _, _, _ -> },
 ) {
-    val metrics = IslandMetrics(
-        idleW = config.widthDp.dp,
-        idleH = config.heightDp.dp,
-        fullW = (screenWidth - 22.dp).coerceIn(config.widthDp.dp, 440.dp),
-    )
-    val content = resolveContent(state, expanded, config)
-    val target = content.size(metrics)
+    val ui = IslandUi
+    val visible = state.visibleActivities(config)
+    val primary = visible.firstOrNull { it.key == ui.pinnedKey } ?: visible.firstOrNull()
+    val secondary = visible.firstOrNull { it.key != primary?.key }
+    val content = resolveContent(state, visible, primary)
+    val target = content.size(m)
 
-    // Two live activities at once → iOS splits off a small circle on the right.
-    val secondary: MediaInfo? = if (content is IslandContent.CompactCall) state.media?.takeIf { config.showMedia } else null
-    val bubble = metrics.idleH
+    // ---- geometry -------------------------------------------------------
+    val targetTop = if (content == IslandContent.Idle) m.idleTop else m.pillTop
+    val targetCx = m.centerXFor(target.width)
+    val showBubble = content is IslandContent.Compact && secondary != null
+    val bubble = m.pillH
     val gap = 7.dp
-    val totalWidth = if (secondary != null) target.width + (gap + bubble) * 2 else target.width
-    SideEffect { onTargetSize(totalWidth, target.height) }
-
-    // Nothing left to expand → collapse.
-    val canExpand = state.call != null || (state.media != null && config.showMedia)
-    LaunchedEffect(canExpand) { if (!canExpand && expanded) onExpandedChange(false) }
-    // Expanded view settles back on its own after a while, like iOS.
-    LaunchedEffect(expanded, content.key) {
-        if (expanded) { delay(10_000); onExpandedChange(false) }
+    val bubbleOnRight = targetCx + target.width / 2 + gap + bubble <= m.screenW - 4.dp
+    run {
+        var left = targetCx - target.width / 2
+        var right = targetCx + target.width / 2
+        if (showBubble) {
+            if (bubbleOnRight) right += gap + bubble else left -= gap + bubble
+        }
+        SideEffect { onBounds(left, right, targetTop + target.height) }
     }
 
-    val width by animateDpAsState(target.width, WidthSpring, label = "width")
-    val height by animateDpAsState(target.height, HeightSpring, label = "height")
-    val corner = if (height / 2 < MaxCorner) height / 2 else MaxCorner
+    // iOS-like springs; "bounce" and "speed" come from settings.
+    val damping = 0.92f - 0.4f * config.bounce
+    val stiffness = 200f + 480f * config.speed
+    val width by animateDpAsState(target.width, spring(damping, stiffness), label = "w")
+    val height by animateDpAsState(target.height, spring(minOf(damping + 0.06f, 1f), stiffness * 1.1f), label = "h")
+    val top by animateDpAsState(targetTop, spring(Spring.DampingRatioNoBouncy, stiffness), label = "top")
+    val cx by animateDpAsState(targetCx, spring(damping, stiffness), label = "cx")
+    val corner = if (height / 2 < MaxCornerDp.dp) height / 2 else MaxCornerDp.dp
+
+    // ---- housekeeping -----------------------------------------------------
+    LaunchedEffect(primary == null) { if (primary == null) ui.expanded = false }
+    LaunchedEffect(ui.expanded, content.key) {
+        if (ui.expanded && config.autoCollapseSeconds > 0f) {
+            delay((config.autoCollapseSeconds * 1000).toLong())
+            ui.expanded = false
+        }
+    }
 
     var pressed by remember { mutableStateOf(false) }
     val pressScale by animateFloatAsState(
         if (pressed) 1.04f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "press",
     )
     val haptic = LocalHapticFeedback.current
-    val latestConfig by rememberUpdatedState(config)
-    val latestOnExpandedChange by rememberUpdatedState(onExpandedChange)
     val density = LocalDensity.current
     val current by rememberUpdatedState(content)
-    val currentExpanded by rememberUpdatedState(expanded)
+    val currentVisible by rememberUpdatedState(visible)
+    val currentConfig by rememberUpdatedState(config)
+    val currentSecondary by rememberUpdatedState(secondary)
+
+    fun buzz() { if (currentConfig.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+
+    fun openSearch() {
+        if (!currentConfig.searchEnabled) return
+        buzz()
+        ui.openSearch()
+    }
 
     fun tap(c: IslandContent) {
         when (c) {
-            IslandContent.Idle -> Unit
-            is IslandContent.CompactMedia, is IslandContent.ExpandedMedia -> {
-                actions.openMedia(); latestOnExpandedChange(false)
-            }
-            is IslandContent.CompactCall -> actions.openCall(c.call)
-            is IslandContent.ExpandedCall -> { actions.openCall(c.call); latestOnExpandedChange(false) }
-            is IslandContent.IncomingCall -> actions.openCall(c.call)
+            IslandContent.Idle, IslandContent.Search -> Unit
+            is IslandContent.Compact -> actions.open(c.activity)
+            is IslandContent.Expanded -> { actions.open(c.activity); ui.collapse() }
+            is IslandContent.IncomingCall -> actions.openCall(c.activity.info)
             is IslandContent.Alert -> when (val a = c.alert) {
                 is IslandAlert.Notification -> actions.openNotification(a)
                 else -> actions.dismissAlert()
@@ -170,15 +202,41 @@ fun DynamicIsland(
     }
 
     fun longPress(c: IslandContent) {
-        if (c is IslandContent.CompactMedia || c is IslandContent.CompactCall) {
-            if (latestConfig.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            latestOnExpandedChange(true)
+        when (c) {
+            is IslandContent.Compact -> { buzz(); ui.expanded = true }
+            IslandContent.Idle -> openSearch()
+            else -> Unit
         }
     }
 
-    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+    fun page(step: Int) {
+        val list = currentVisible
+        val c = current as? IslandContent.Expanded ?: return
+        if (list.size < 2) return
+        buzz()
+        ui.pinnedKey = list[(c.index + step + list.size) % list.size].key
+    }
+
+    // The whole window listens too, so the touch target around the camera is generous.
+    Box(
+        modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures(onTap = { ui.collapse() }) }
+            .pointerInput(Unit) {
+                var dy = 0f
+                val threshold = with(density) { 18.dp.toPx() }
+                detectVerticalDragGestures(
+                    onDragStart = { dy = 0f },
+                    onVerticalDrag = { change, amount -> dy += amount; change.consume() },
+                    onDragEnd = { if (dy > threshold && current == IslandContent.Idle) openSearch() },
+                )
+            },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        // ---- the island -----------------------------------------------------
         Box(
             Modifier
+                .offset { IntOffset((cx - m.screenW / 2).roundToPx(), top.roundToPx()) }
                 .graphicsLayer {
                     scaleX = pressScale; scaleY = pressScale
                     transformOrigin = TransformOrigin(0.5f, 0f)
@@ -189,7 +247,8 @@ fun DynamicIsland(
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {
-                            if (current != IslandContent.Idle) pressed = true
+                            val c = current
+                            if (c != IslandContent.Idle && c != IslandContent.Search) pressed = true
                             tryAwaitRelease()
                             pressed = false
                         },
@@ -199,7 +258,7 @@ fun DynamicIsland(
                 }
                 .pointerInput(Unit) {
                     var dy = 0f
-                    val threshold = with(density) { 22.dp.toPx() }
+                    val threshold = with(density) { 20.dp.toPx() }
                     detectVerticalDragGestures(
                         onDragStart = { dy = 0f },
                         onVerticalDrag = { change, amount -> dy += amount; change.consume() },
@@ -207,9 +266,21 @@ fun DynamicIsland(
                             val c = current
                             when {
                                 dy < -threshold && c is IslandContent.Alert -> actions.dismissAlert()
-                                dy < -threshold && currentExpanded -> latestOnExpandedChange(false)
-                                dy > threshold -> longPress(c)
+                                dy < -threshold -> ui.collapse()
+                                dy > threshold && c == IslandContent.Idle -> openSearch()
+                                dy > threshold && c is IslandContent.Compact -> longPress(c)
                             }
+                        },
+                    )
+                }
+                .pointerInput(Unit) {
+                    var dx = 0f
+                    val threshold = with(density) { 40.dp.toPx() }
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onHorizontalDrag = { change, amount -> dx += amount; change.consume() },
+                        onDragEnd = {
+                            if (dx < -threshold) page(1) else if (dx > threshold) page(-1)
                         },
                     )
                 },
@@ -222,23 +293,30 @@ fun DynamicIsland(
                 contentAlignment = Alignment.Center,
                 transitionSpec = {
                     (fadeIn(tween(220, delayMillis = 90)) +
-                        scaleIn(tween(340, delayMillis = 40), initialScale = 0.88f))
-                        .togetherWith(fadeOut(tween(110)) + scaleOut(tween(180), targetScale = 0.92f))
+                        scaleIn(tween(340, delayMillis = 40), initialScale = 0.86f))
+                        .togetherWith(fadeOut(tween(110)) + scaleOut(tween(180), targetScale = 0.9f))
                         .using(SizeTransform(clip = false))
                 },
                 label = "island-content",
             ) { c ->
                 // Lay out at the final size so content doesn't reflow while the shape morphs.
-                Box(Modifier.requiredSize(c.size(metrics))) {
-                    IslandBody(c, metrics, actions)
+                Box(Modifier.requiredSize(c.size(m))) {
+                    IslandBody(c, m, config, photo, actions)
                 }
+            }
+            val expandedContent = content as? IslandContent.Expanded
+            if (expandedContent != null && expandedContent.count > 1) {
+                PageDots(expandedContent.index, expandedContent.count, Modifier.align(Alignment.BottomCenter))
             }
         }
 
+        // ---- second activity: the little circle that splits off ---------------
+        val bubbleOffset = width / 2 + gap + bubble / 2
         AnimatedVisibility(
-            visible = secondary != null,
+            visible = showBubble,
             modifier = Modifier.offset {
-                IntOffset(((width / 2 + gap + bubble / 2).toPx()).roundToInt(), 0)
+                val x = if (bubbleOnRight) cx + bubbleOffset else cx - bubbleOffset
+                IntOffset((x - m.screenW / 2).roundToPx(), m.pillTop.roundToPx())
             },
             enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 420f), initialScale = 0.2f),
             exit = fadeOut(tween(120)) + scaleOut(tween(180), targetScale = 0.2f),
@@ -249,29 +327,57 @@ fun DynamicIsland(
                     .size(bubble)
                     .clip(CircleShape)
                     .background(Color.Black)
-                    .pointerInput(Unit) { detectTapGestures(onTap = { actions.openMedia() }) },
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onTap = { currentSecondary?.let { buzz(); ui.pinnedKey = it.key } },
+                            onLongPress = { currentSecondary?.let { buzz(); ui.pinnedKey = it.key; ui.expanded = true } },
+                        )
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                secondary?.let { MinimalMedia(it, bubble) }
+                secondary?.let { MinimalView(it, bubble) }
             }
         }
     }
 }
 
 @Composable
-private fun IslandBody(c: IslandContent, m: IslandMetrics, actions: IslandActions) {
+private fun PageDots(index: Int, count: Int, modifier: Modifier) {
+    Row(modifier.padding(bottom = 7.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        repeat(count) { i ->
+            Box(
+                Modifier.size(5.dp).clip(CircleShape)
+                    .background(if (i == index) Color.White else Color.White.copy(alpha = 0.3f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun IslandBody(c: IslandContent, m: IslandMetrics, config: IslandConfig, photo: Bitmap?, actions: IslandActions) {
     when (c) {
         IslandContent.Idle -> Box(Modifier.fillMaxSize())
-        is IslandContent.CompactMedia -> CompactMediaView(c.media, m)
-        is IslandContent.ExpandedMedia -> ExpandedMediaView(c.media, m, actions)
-        is IslandContent.CompactCall -> CompactCallView(c.call, m)
-        is IslandContent.ExpandedCall -> CallView(c.call, m, actions, incoming = false)
-        is IslandContent.IncomingCall -> CallView(c.call, m, actions, incoming = true)
+        IslandContent.Search -> SearchPanel(m, config, actions)
+        is IslandContent.Compact -> when (val a = c.activity) {
+            is LiveActivity.Media -> CompactMediaView(a.info, m)
+            is LiveActivity.Call -> CompactCallView(a.info, m)
+            is LiveActivity.Ongoing -> OngoingCompact(a.info, m)
+        }
+        is IslandContent.Expanded -> when (val a = c.activity) {
+            is LiveActivity.Media -> ExpandedMediaView(a.info, m, actions)
+            is LiveActivity.Call -> CallView(a.info, m, actions, incoming = false)
+            is LiveActivity.Ongoing -> OngoingExpanded(a.info, m, actions)
+        }
+        is IslandContent.IncomingCall -> CallView(c.activity.info, m, actions, incoming = true)
         is IslandContent.Alert -> when (val a = c.alert) {
             is IslandAlert.Silent -> SilentView(a, m)
             is IslandAlert.Charging -> ChargingView(a, m)
             is IslandAlert.LowBattery -> LowBatteryView(a, m)
             is IslandAlert.Notification -> NotificationView(a, m)
+            is IslandAlert.Bluetooth -> BluetoothView(a, m)
+            is IslandAlert.Focus -> FocusView(a, m)
+            is IslandAlert.Face -> FaceIdView(a, m, photo, config.profileName)
+            is IslandAlert.Lock -> LockView(a, m)
         }
     }
 }

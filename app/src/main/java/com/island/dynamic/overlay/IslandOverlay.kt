@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -18,49 +19,56 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.island.dynamic.data.IslandRepository
 import com.island.dynamic.data.IslandSettings
 import com.island.dynamic.ui.island.DynamicIsland
 import com.island.dynamic.ui.island.IslandActions
+import com.island.dynamic.ui.island.IslandMetrics
+import com.island.dynamic.ui.island.IslandUi
+import com.island.dynamic.util.CameraCutout
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * The window the island lives in. It is kept just big enough for the island so the rest of the
- * status bar (pull-down shade, etc.) stays touchable: it grows at once when the island grows and
- * shrinks only after the spring animation has settled, so the morph is never clipped.
+ * The window the island lives in. It is anchored top-centre of the display and only ever as big
+ * as the island (plus a little margin), so the rest of the status bar stays touchable. It grows
+ * at once when the island grows and shrinks only after the spring has settled, so the morph is
+ * never clipped. Because it is always centred, resizing never moves what's drawn inside.
  */
 class IslandOverlay(private val context: Context) {
     private val wm = context.getSystemService(WindowManager::class.java)
     private val density = context.resources.displayMetrics.density
     private val handler = Handler(Looper.getMainLooper())
-    private val expanded = mutableStateOf(false)
     private val actions = IslandActions(context)
 
     private var owner: OverlayLifecycleOwner? = null
-    private var root: OutsideTouchLayout? = null
+    private var root: IslandRootLayout? = null
     private var targetW = 0
     private var targetH = 0
+    private var screenWidthDp = 0f
+
+    private val baseFlags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+        WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+        WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+        WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
 
     private val params = WindowManager.LayoutParams(
         px(160f), px(60f),
         WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+        baseFlags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
         PixelFormat.TRANSLUCENT,
     ).apply {
         gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        x = 0
+        y = 0
         title = "DynamicIsland"
+        softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= 30) {
             WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         } else {
@@ -78,13 +86,10 @@ class IslandOverlay(private val context: Context) {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
             setContent { OverlayContent() }
         }
-        val layout = OutsideTouchLayout(context) { expanded.value = false }.apply {
+        val layout = IslandRootLayout(context, onOutside = { IslandUi.collapse() }, onBack = { IslandUi.collapse() }).apply {
             addView(compose, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         lifecycle.attachTo(layout)
-        val cfg = IslandSettings.config.value
-        params.x = px(cfg.offsetXDp)
-        params.y = px(cfg.offsetYDp)
         wm.addView(layout, params)
         lifecycle.resume()
         owner = lifecycle
@@ -93,6 +98,7 @@ class IslandOverlay(private val context: Context) {
 
     fun hide() {
         handler.removeCallbacksAndMessages(null)
+        IslandUi.collapse()
         root?.let { runCatching { wm.removeViewImmediate(it) } }
         root = null
         owner?.destroy()
@@ -103,31 +109,44 @@ class IslandOverlay(private val context: Context) {
     private fun OverlayContent() {
         val state by IslandRepository.state.collectAsState()
         val config by IslandSettings.config.collectAsState()
+        val photo by IslandSettings.photo.collectAsState()
         val conf = LocalConfiguration.current
+        // Re-read the camera position whenever the display configuration changes.
+        val screen = remember(conf.orientation, conf.screenWidthDp, conf.densityDpi) { CameraCutout.screen(context) }
+        screenWidthDp = screen.widthDp
         val hidden = config.hideInLandscape && conf.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-        LaunchedEffect(config.offsetXDp, config.offsetYDp) { setOffset(config.offsetXDp, config.offsetYDp) }
+        LaunchedEffect(IslandUi.searchOpen) { setFocusable(IslandUi.searchOpen) }
 
         if (hidden) {
-            SideEffect { onTargetSize(0.dp, 0.dp) }
+            SideEffect { onBounds(null) }
             Box {}
             return
         }
+        val metrics = remember(config, screen) { IslandMetrics.from(config, screen) }
         DynamicIsland(
             state = state,
             config = config,
-            screenWidth = conf.screenWidthDp.dp,
-            expanded = expanded.value,
-            onExpandedChange = { expanded.value = it },
+            m = metrics,
+            photo = photo,
             actions = actions,
-            onTargetSize = ::onTargetSize,
+            onBounds = { l, r, b -> onBounds(Triple(l, r, b)) },
         )
     }
 
-    private fun onTargetSize(w: Dp, h: Dp) {
-        val empty = w.value <= 0f || h.value <= 0f
-        val tw = if (empty) 1 else px(w.value + 2 * H_MARGIN_DP)
-        val th = if (empty) 1 else px(h.value + B_MARGIN_DP)
+    /** Island bounds in screen dp (left, right, bottom); null hides the window. */
+    private fun onBounds(bounds: Triple<Dp, Dp, Dp>?) {
+        val tw: Int
+        val th: Int
+        if (bounds == null) {
+            tw = 1; th = 1
+        } else {
+            val (l, r, b) = bounds
+            val centre = screenWidthDp / 2f
+            val half = max(centre - l.value, r.value - centre) + H_MARGIN_DP
+            tw = px(half * 2f)
+            th = px(b.value + B_MARGIN_DP)
+        }
         if (tw == targetW && th == targetH) return
         targetW = tw
         targetH = th
@@ -139,7 +158,6 @@ class IslandOverlay(private val context: Context) {
     }
 
     private fun applySize(w: Int, h: Int) {
-        val view = root ?: return
         val untouchable = w <= 1 || h <= 1
         val flags = if (untouchable) params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         else params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
@@ -147,21 +165,32 @@ class IslandOverlay(private val context: Context) {
         params.width = w
         params.height = h
         params.flags = flags
-        runCatching { wm.updateViewLayout(view, params) }
+        update()
     }
 
-    private fun setOffset(xDp: Float, yDp: Float) {
+    /** Search needs the keyboard, which needs a focusable window. */
+    private fun setFocusable(focusable: Boolean) {
+        val flags = if (focusable) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (flags == params.flags) return
+        params.flags = flags
+        update()
+    }
+
+    private fun update() {
         val view = root ?: return
-        params.x = px(xDp)
-        params.y = px(yDp)
         runCatching { wm.updateViewLayout(view, params) }
     }
 
     private fun px(dp: Float): Int = (dp * density).roundToInt()
 
-    /** Collapses the expanded island when the user touches anywhere else, like iOS. */
+    /** Collapses the island when the user touches anywhere else, and handles Back during search. */
     @SuppressLint("ViewConstructor")
-    private class OutsideTouchLayout(context: Context, val onOutside: () -> Unit) : FrameLayout(context) {
+    private class IslandRootLayout(
+        context: Context,
+        val onOutside: () -> Unit,
+        val onBack: () -> Unit,
+    ) : FrameLayout(context) {
         override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
             if (ev.actionMasked == MotionEvent.ACTION_OUTSIDE) {
                 onOutside()
@@ -169,11 +198,19 @@ class IslandOverlay(private val context: Context) {
             }
             return super.dispatchTouchEvent(ev)
         }
+
+        override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+            if (event.keyCode == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_UP) onBack()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
     }
 
     private companion object {
         const val H_MARGIN_DP = 14f   // room for horizontal spring overshoot
-        const val B_MARGIN_DP = 18f   // room for vertical overshoot + press bounce
-        const val SETTLE_MS = 800L
+        const val B_MARGIN_DP = 22f   // room for vertical overshoot, press bounce, swipe target
+        const val SETTLE_MS = 850L
     }
 }
