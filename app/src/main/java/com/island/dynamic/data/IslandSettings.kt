@@ -7,6 +7,8 @@ import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -114,11 +116,19 @@ object IslandSettings {
         }
     }
 
+    private var saveJob: Job? = null
+
     fun update(transform: (IslandConfig) -> IslandConfig) {
         val c = transform(_config.value)
         if (c == _config.value) return
         _config.value = c
-        prefs.edit().putString("config", json.encodeToString(c)).apply()
+        // Sliders fire on every pixel: apply instantly, write to disk once they settle.
+        saveJob?.cancel()
+        saveJob = scope.launch {
+            delay(400)
+            val text = json.encodeToString(_config.value)
+            withContext(Dispatchers.IO) { prefs.edit().putString("config", text).apply() }
+        }
     }
 
     fun setPhoto(context: Context, uri: Uri) {

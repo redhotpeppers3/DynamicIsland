@@ -37,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,7 +81,11 @@ internal fun BitmapIcon(bitmap: android.graphics.Bitmap?, size: Dp, corner: Dp, 
 internal fun ChronoText(info: OngoingInfo, size: TextUnit, color: Color, weight: FontWeight = FontWeight.SemiBold, modifier: Modifier = Modifier) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(info.chronoBase) {
-        while (true) { now = System.currentTimeMillis(); delay(500) }
+        if (info.chronoBase == null) return@LaunchedEffect
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000 - Math.floorMod(now - info.chronoBase, 1000L))
+        }
     }
     val base = info.chronoBase
     val text = when {
@@ -93,8 +98,13 @@ internal fun ChronoText(info: OngoingInfo, size: TextUnit, color: Color, weight:
 
 @Composable
 internal fun ProgressRing(progress: Float, color: Color, size: Dp, stroke: Dp = 3.dp) {
-    val spin = rememberInfiniteTransition(label = "spin")
-    val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "angle")
+    // Only an indeterminate ring moves, and it steps ~15 times a second instead of every frame.
+    var angle by remember { mutableFloatStateOf(0f) }
+    if (progress < 0f) {
+        LaunchedEffect(Unit) {
+            while (true) { delay(66); angle = (angle + 24f) % 360f }
+        }
+    }
     Canvas(Modifier.size(size)) {
         val s = stroke.toPx()
         val arcSize = Size(this.size.width - s, this.size.height - s)

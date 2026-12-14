@@ -8,6 +8,8 @@ import android.app.Person
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -21,6 +23,13 @@ import com.island.dynamic.data.IslandSettings
 import com.island.dynamic.data.NotificationAction
 import com.island.dynamic.data.OngoingInfo
 import com.island.dynamic.data.OngoingKind
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class NotificationService : NotificationListenerService() {
     private var tracker: MediaSessionTracker? = null
@@ -28,25 +37,63 @@ class NotificationService : NotificationListenerService() {
     private val appIcons = HashMap<String, Bitmap?>()
     private val appNames = HashMap<String, String>()
 
+    // Battery: some apps (fitness, VPN meters, downloads) repost their notification many times
+    // a second. Each key reaches the island at most once a second; the latest post wins.
+    private val handler = Handler(Looper.getMainLooper())
+    private val scope = MainScope()
+    private val published = HashMap<String, OngoingInfo>()
+    private val lastOngoingAt = HashMap<String, Long>()
+    private val pendingOngoing = HashMap<String, Runnable>()
+
     override fun onListenerConnected() {
         tracker?.stop()
         tracker = MediaSessionTracker(this).also { it.start() }
-        IslandRepository.clearOngoing()
+        rescan()
+        // Re-check what is shown when the relevant settings change.
+        scope.launch {
+            IslandSettings.config
+                .map { listOf(it.enabled, it.showTimers, it.showNavigation, it.showProgress, it.showOtherOngoing, it.blockedApps) }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { rescan() }
+        }
+    }
+
+    private fun rescan() {
+        clearOngoingState()
         runCatching {
             val ranking = currentRanking
-            activeNotifications?.forEach { if (!handleCall(it)) handleOngoing(it, ranking) }
+            activeNotifications?.forEach { if (!handleCall(it)) handleOngoing(it, ranking, force = true) }
         }
+    }
+
+    private fun clearOngoingState() {
+        pendingOngoing.values.forEach(handler::removeCallbacks)
+        pendingOngoing.clear()
+        published.clear()
+        lastOngoingAt.clear()
+        IslandRepository.clearOngoing()
+    }
+
+    private fun removeOngoing(key: String) {
+        pendingOngoing.remove(key)?.let(handler::removeCallbacks)
+        published.remove(key)
+        lastOngoingAt.remove(key)
+        IslandRepository.removeOngoing(key)
     }
 
     override fun onListenerDisconnected() {
         tracker?.stop()
         tracker = null
-        IslandRepository.clearOngoing()
+        scope.coroutineContext.cancelChildren()
+        clearOngoingState()
     }
 
     override fun onDestroy() {
         tracker?.stop()
         tracker = null
+        scope.cancel()
+        clearOngoingState()
         super.onDestroy()
     }
 
@@ -58,7 +105,7 @@ class NotificationService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         IslandRepository.clearCall(sbn.key)
-        IslandRepository.removeOngoing(sbn.key)
+        removeOngoing(sbn.key)
     }
 
     // ---------------------------------------------------------------- calls
@@ -121,11 +168,11 @@ class NotificationService : NotificationListenerService() {
     // ------------------------------------------------------ ongoing activities
 
     /** Returns true when [sbn] is an ongoing notification (shown as a live activity, never as an alert). */
-    private fun handleOngoing(sbn: StatusBarNotification, rankingMap: RankingMap?): Boolean {
+    private fun handleOngoing(sbn: StatusBarNotification, rankingMap: RankingMap?, force: Boolean = false): Boolean {
         val n = sbn.notification
         val ongoing = sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
         if (!ongoing) {
-            IslandRepository.removeOngoing(sbn.key)
+            if (sbn.key in published) removeOngoing(sbn.key)
             return false
         }
         if (sbn.packageName == packageName || sbn.packageName in SYSTEM_PACKAGES) return true
@@ -145,7 +192,36 @@ class NotificationService : NotificationListenerService() {
             max > 0 || indeterminate -> OngoingKind.Progress
             else -> OngoingKind.Generic
         }
+        // Don't spend anything on activities that are switched off.
+        val cfg = IslandSettings.config.value
+        val wanted = cfg.enabled && sbn.packageName !in cfg.blockedApps && when (kind) {
+            OngoingKind.Timer, OngoingKind.Elapsed -> cfg.showTimers
+            OngoingKind.Navigation -> cfg.showNavigation
+            OngoingKind.Progress -> cfg.showProgress
+            OngoingKind.Generic -> cfg.showOtherOngoing
+        }
+        if (!wanted) {
+            if (sbn.key in published) removeOngoing(sbn.key)
+            return true
+        }
+
         val (title, text) = titleAndText(n)
+        val previous = published[sbn.key]
+        val now = SystemClock.elapsedRealtime()
+        val since = now - (lastOngoingAt[sbn.key] ?: 0L)
+        val important = previous == null || previous.kind != kind || previous.title != title
+        if (!force && !important && since < MIN_ONGOING_INTERVAL_MS) {
+            pendingOngoing.remove(sbn.key)?.let(handler::removeCallbacks)
+            val retry = Runnable {
+                pendingOngoing.remove(sbn.key)
+                handleOngoing(sbn, null, force = true)
+            }
+            pendingOngoing[sbn.key] = retry
+            handler.postDelayed(retry, MIN_ONGOING_INTERVAL_MS - since)
+            return true
+        }
+        lastOngoingAt[sbn.key] = now
+
         if (kind == OngoingKind.Generic) {
             // "App is running" style notifications are usually silent; skip those.
             val ranking = Ranking()
@@ -155,15 +231,15 @@ class NotificationService : NotificationListenerService() {
             if (title.isBlank() && text.isBlank()) return true
         }
 
-        IslandRepository.putOngoing(
-            OngoingInfo(
+        val info = OngoingInfo(
                 key = sbn.key,
                 packageName = sbn.packageName,
                 appName = appName(sbn.packageName),
                 kind = kind,
                 title = title.ifBlank { appName(sbn.packageName) },
                 text = text,
-                icon = n.getLargeIcon()?.let(::iconBitmap),
+                // Decoding icons is the expensive part; reuse the last one unless the content moved on.
+                icon = if (previous != null && !important) previous.icon else n.getLargeIcon()?.let(::iconBitmap),
                 appIcon = appIcon(sbn.packageName),
                 progress = when {
                     max > 0 -> (value.toFloat() / max).coerceIn(0f, 1f)
@@ -178,9 +254,11 @@ class NotificationService : NotificationListenerService() {
                     .take(3)
                     .map { NotificationAction(it.title.toString(), it.actionIntent) },
                 contentIntent = n.contentIntent,
-                postTime = sbn.postTime,
+                postTime = previous?.postTime ?: sbn.postTime,
             )
-        )
+        if (previous != null && previous.copy(actions = info.actions, contentIntent = info.contentIntent) == info) return true
+        published[sbn.key] = info
+        IslandRepository.putOngoing(info)
         return true
     }
 
@@ -267,6 +345,7 @@ class NotificationService : NotificationListenerService() {
 
     private companion object {
         const val DEFAULT_ACCENT = 0xFF0A84FF.toInt()
+        const val MIN_ONGOING_INTERVAL_MS = 1_000L
         val SYSTEM_PACKAGES = setOf("android", "com.android.systemui", "com.android.providers.downloads.ui.debug")
     }
 }

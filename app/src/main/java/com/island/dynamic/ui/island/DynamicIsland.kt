@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Dp
@@ -154,11 +156,12 @@ fun DynamicIsland(
     // iOS-like springs; "bounce" and "speed" come from settings.
     val damping = 0.92f - 0.4f * config.bounce
     val stiffness = 200f + 480f * config.speed
-    val width by animateDpAsState(target.width, spring(damping, stiffness), label = "w")
-    val height by animateDpAsState(target.height, spring(minOf(damping + 0.06f, 1f), stiffness * 1.1f), label = "h")
-    val top by animateDpAsState(targetTop, spring(Spring.DampingRatioNoBouncy, stiffness), label = "top")
-    val cx by animateDpAsState(targetCx, spring(damping, stiffness), label = "cx")
-    val corner = if (height / 2 < MaxCornerDp.dp) height / 2 else MaxCornerDp.dp
+    // Animated values are read only in layout / draw lambdas below, so a morph never
+    // re-runs this function: it only re-measures and re-draws one small node per frame.
+    val width = animateDpAsState(target.width, spring(damping, stiffness), label = "w")
+    val height = animateDpAsState(target.height, spring(minOf(damping + 0.06f, 1f), stiffness * 1.1f), label = "h")
+    val top = animateDpAsState(targetTop, spring(Spring.DampingRatioNoBouncy, stiffness), label = "top")
+    val cx = animateDpAsState(targetCx, spring(damping, stiffness), label = "cx")
 
     // ---- housekeeping -----------------------------------------------------
     LaunchedEffect(primary == null) { if (primary == null) ui.expanded = false }
@@ -170,7 +173,7 @@ fun DynamicIsland(
     }
 
     var pressed by remember { mutableStateOf(false) }
-    val pressScale by animateFloatAsState(
+    val pressScale = animateFloatAsState(
         if (pressed) 1.04f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "press",
     )
     val haptic = LocalHapticFeedback.current
@@ -236,13 +239,20 @@ fun DynamicIsland(
         // ---- the island -----------------------------------------------------
         Box(
             Modifier
-                .offset { IntOffset((cx - m.screenW / 2).roundToPx(), top.roundToPx()) }
+                .offset { IntOffset((cx.value - m.screenW / 2).roundToPx(), top.value.roundToPx()) }
                 .graphicsLayer {
-                    scaleX = pressScale; scaleY = pressScale
+                    scaleX = pressScale.value; scaleY = pressScale.value
                     transformOrigin = TransformOrigin(0.5f, 0f)
+                    val h = height.value
+                    shape = RoundedCornerShape(if (h / 2 < MaxCornerDp.dp) h / 2 else MaxCornerDp.dp)
+                    clip = true
                 }
-                .size(width.coerceAtLeast(1.dp), height.coerceAtLeast(1.dp))
-                .clip(RoundedCornerShape(corner))
+                .layout { measurable, _ ->
+                    val w = width.value.roundToPx().coerceAtLeast(1)
+                    val h = height.value.roundToPx().coerceAtLeast(1)
+                    val placeable = measurable.measure(Constraints.fixed(w, h))
+                    layout(w, h) { placeable.place(0, 0) }
+                }
                 .background(Color.Black)
                 .pointerInput(Unit) {
                     detectTapGestures(
@@ -311,11 +321,11 @@ fun DynamicIsland(
         }
 
         // ---- second activity: the little circle that splits off ---------------
-        val bubbleOffset = width / 2 + gap + bubble / 2
         AnimatedVisibility(
             visible = showBubble,
             modifier = Modifier.offset {
-                val x = if (bubbleOnRight) cx + bubbleOffset else cx - bubbleOffset
+                val bubbleOffset = width.value / 2 + gap + bubble / 2
+                val x = if (bubbleOnRight) cx.value + bubbleOffset else cx.value - bubbleOffset
                 IntOffset((x - m.screenW / 2).roundToPx(), m.pillTop.roundToPx())
             },
             enter = fadeIn(tween(160)) + scaleIn(spring(dampingRatio = 0.6f, stiffness = 420f), initialScale = 0.2f),

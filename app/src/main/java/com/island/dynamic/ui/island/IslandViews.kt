@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,31 +124,37 @@ internal fun AlbumArt(media: MediaInfo, size: Dp, corner: Dp) {
     }
 }
 
-/** The bouncing audio bars, tinted with the album's colour. */
+/**
+ * The bouncing audio bars, tinted with the album's colour.
+ * Battery: bars step about 11 times a second (not every display frame), and stop
+ * completely while paused, so the screen can stay at its lowest refresh rate.
+ */
 @Composable
 internal fun Waveform(playing: Boolean, color: Color, modifier: Modifier, bars: Int = 5) {
-    val transition = rememberInfiniteTransition(label = "wave")
-    val durations = intArrayOf(420, 560, 360, 610, 480, 520)
-    val levels = (0 until bars).map { i ->
-        transition.animateFloat(
-            initialValue = 0.22f, targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                tween(durations[i % durations.size], easing = FastOutSlowInEasing),
-                RepeatMode.Reverse, StartOffset(i * 97),
-            ),
-            label = "bar$i",
-        )
+    val levels = remember(bars) { FloatArray(bars) { 0.3f } }
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(playing) {
+        if (!playing) {
+            levels.fill(0f)
+            tick++
+            return@LaunchedEffect
+        }
+        val random = java.util.Random()
+        while (true) {
+            for (i in levels.indices) levels[i] = 0.25f + random.nextFloat() * 0.75f
+            tick++
+            delay(90)
+        }
     }
-    val activity by animateFloatAsState(if (playing) 1f else 0f, tween(350), label = "wave-activity")
     Canvas(modifier) {
+        tick // redraw (not recompose) on every step
         val barW = size.width / (bars * 1.75f)
         val step = (size.width - barW) / (bars - 1)
-        val brush = Brush.verticalGradient(listOf(color, color.copy(alpha = 0.75f)))
         for (i in 0 until bars) {
-            val lv = 0.16f + (levels[i].value - 0.16f) * activity
+            val lv = 0.16f + (levels[i] - 0.16f).coerceAtLeast(0f)
             val h = (size.height * lv).coerceAtLeast(barW)
             drawRoundRect(
-                brush = brush,
+                color = color,
                 topLeft = Offset(i * step, (size.height - h) / 2f),
                 size = Size(barW, h),
                 cornerRadius = CornerRadius(barW / 2f),
@@ -193,7 +200,10 @@ internal fun formatDuration(ms: Long): String {
 private fun rememberCallSeconds(startedAt: Long): Long {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(startedAt) {
-        while (true) { now = System.currentTimeMillis(); delay(1000) }
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000 - (now - startedAt) % 1000)
+        }
     }
     return ((now - startedAt) / 1000).coerceAtLeast(0)
 }
@@ -268,7 +278,8 @@ internal fun ExpandedMediaView(media: MediaInfo, m: IslandMetrics, actions: Isla
 private fun ProgressRow(media: MediaInfo, onSeek: (Long) -> Unit) {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(media.isPlaying, media.positionUpdatedAt) {
-        while (true) { now = SystemClock.elapsedRealtime(); delay(250) }
+        now = SystemClock.elapsedRealtime()
+        while (media.isPlaying) { delay(500); now = SystemClock.elapsedRealtime() }
     }
     var drag by remember { mutableStateOf<Float?>(null) }
     val duration = media.durationMs

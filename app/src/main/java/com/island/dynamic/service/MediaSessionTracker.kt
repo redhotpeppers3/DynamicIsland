@@ -20,6 +20,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /**
  * Follows every active MediaSession (Spotify, YouTube Music, podcasts…) and publishes the
@@ -36,6 +37,7 @@ class MediaSessionTracker(private val context: Context) : MediaControls {
     private var active: MediaController? = null
     private var lastArt: Bitmap? = null
     private var lastAccent: Int = AccentColor.DEFAULT
+    private var lastPublished: MediaInfo? = null
 
     private val callback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = refresh()
@@ -50,6 +52,7 @@ class MediaSessionTracker(private val context: Context) : MediaControls {
     private val hidePaused = Runnable {
         if (active?.playbackState?.let(::isPlaying) != true) {
             active = null
+            lastPublished = null
             IslandRepository.setMedia(null)
         }
     }
@@ -87,6 +90,7 @@ class MediaSessionTracker(private val context: Context) : MediaControls {
         active = chosen
         handler.removeCallbacks(hidePaused)
         if (chosen?.metadata == null) {
+            lastPublished = null
             IslandRepository.setMedia(null)
             return
         }
@@ -112,8 +116,7 @@ class MediaSessionTracker(private val context: Context) : MediaControls {
         if (needsAccent) lastArt = art
 
         IslandRepository.mediaControls = this
-        IslandRepository.setMedia(
-            MediaInfo(
+        val info = MediaInfo(
                 packageName = c.packageName,
                 title = title,
                 artist = artist,
@@ -125,12 +128,22 @@ class MediaSessionTracker(private val context: Context) : MediaControls {
                 positionUpdatedAt = ps?.lastPositionUpdateTime?.takeIf { it > 0 } ?: SystemClock.elapsedRealtime(),
                 speed = ps?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
             )
-        )
+        // Many players re-send their position every second; skip updates the island would
+        // draw identically (same track, state, and a position where we already expected it).
+        val prev = lastPublished
+        val same = prev != null &&
+            prev.copy(positionMs = info.positionMs, positionUpdatedAt = info.positionUpdatedAt, accent = info.accent) == info &&
+            abs(prev.currentPosition() - info.currentPosition()) < 1_500
+        if (!same) {
+            lastPublished = info
+            IslandRepository.setMedia(info)
+        }
 
         if (needsAccent && art != null) {
             scope.launch {
                 val color = withContext(Dispatchers.Default) { AccentColor.from(art) }
                 if (lastArt === art) lastAccent = color
+                lastPublished = lastPublished?.let { if (it.art === art) it.copy(accent = color) else it }
                 IslandRepository.updateMedia { if (it.art === art) it.copy(accent = color) else it }
             }
         }
