@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -75,7 +76,7 @@ sealed interface IslandContent {
 
 internal fun IslandContent.size(m: IslandMetrics): DpSize = when (this) {
     IslandContent.Idle -> DpSize(m.idleW, m.idleH)
-    IslandContent.Search -> DpSize(maxOf(m.openW, minOf(m.fullW, 340.dp)), 380.dp)
+    IslandContent.Search -> DpSize(m.fullW, searchHeight(m, IslandUi.searchQuery.isNotBlank()))
     is IslandContent.Compact -> DpSize(m.compactW, m.pillH)
     is IslandContent.Expanded -> {
         val h = when (val a = activity) {
@@ -165,6 +166,9 @@ fun DynamicIsland(
     val height = animateDpAsState(target.height, spring(minOf(damping + 0.06f, 1f), stiffness * 1.1f), label = "h")
     val top = animateDpAsState(targetTop, spring(Spring.DampingRatioNoBouncy, stiffness), label = "top")
     val cx = animateDpAsState(targetCx, spring(damping, stiffness), label = "cx")
+    val blackAlpha = animateFloatAsState(
+        if (content == IslandContent.Search) 0f else 1f, tween(260), label = "black",
+    )
 
     // ---- housekeeping -----------------------------------------------------
     LaunchedEffect(primary == null) { if (primary == null) ui.expanded = false }
@@ -247,7 +251,10 @@ fun DynamicIsland(
                     scaleX = pressScale.value; scaleY = pressScale.value
                     transformOrigin = TransformOrigin(0.5f, 0f)
                     val h = height.value
-                    shape = RoundedCornerShape(if (h / 2 < MaxCornerDp.dp) h / 2 else MaxCornerDp.dp)
+                    val r = if (h / 2 < MaxCornerDp.dp) h / 2 else MaxCornerDp.dp
+                    // Search draws its own glass pieces (34 dp corners): don't let the outline cut them.
+                    val a = blackAlpha.value
+                    shape = RoundedCornerShape(r * a + 34.dp * (1f - a))
                     clip = true
                 }
                 .layout { measurable, _ ->
@@ -256,7 +263,7 @@ fun DynamicIsland(
                     val placeable = measurable.measure(Constraints.fixed(w, h))
                     layout(w, h) { placeable.place(0, 0) }
                 }
-                .background(Color.Black)
+                .drawBehind { drawRect(Color.Black.copy(alpha = blackAlpha.value)) }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onPress = {

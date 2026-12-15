@@ -62,7 +62,19 @@ class IslandActions(private val context: Context) {
     fun dismissAlert() = IslandRepository.dismissAlert()
 
     // ---- search ----
-    fun closeSearch() { IslandUi.searchOpen = false }
+    fun closeSearch() = IslandUi.collapse()
+
+    /** Mic in the search bar: the phone's voice assistant / voice search. */
+    fun voiceSearch() {
+        val ok = runCatching {
+            context.startActivity(Intent(Intent.ACTION_VOICE_COMMAND).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess || runCatching {
+            context.startActivity(
+                Intent(android.speech.RecognizerIntent.ACTION_WEB_SEARCH).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.isSuccess
+        if (ok) IslandUi.collapse()
+    }
 
     fun run(result: SearchResult) {
         when (result) {

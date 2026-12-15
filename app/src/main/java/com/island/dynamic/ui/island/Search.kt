@@ -3,6 +3,8 @@ package com.island.dynamic.ui.island
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
@@ -31,13 +34,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -218,10 +223,36 @@ object Calculator {
 
 // ------------------------------------------------------------------ UI
 
+private val BarHeight = 56.dp
+private val PanelGap = 10.dp
+private val AppsPanelHeight = 112.dp
+private val BarShape = RoundedCornerShape(50)
+private val PanelShape = RoundedCornerShape(34.dp)
+
+/** Search is two separate glass pieces under the camera: the bar, then apps (or results). */
+internal fun searchHeight(m: IslandMetrics, typing: Boolean): Dp =
+    m.clearTop + BarHeight + PanelGap + if (typing) 300.dp else AppsPanelHeight
+
+/** Frosted-glass look: translucent fill, soft top highlight, hairline rim. */
+private fun Modifier.glass(shape: Shape): Modifier = this
+    .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
+    .clip(shape)
+    .background(Brush.verticalGradient(listOf(Color(0xD93A3A40), Color(0xE0202024))))
+    .background(
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = 0.10f), 0.35f to Color.Transparent,
+        ),
+    )
+    .border(
+        1.dp,
+        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.06f))),
+        shape,
+    )
+
 @Composable
 internal fun SearchPanel(m: IslandMetrics, config: IslandConfig, actions: IslandActions) {
     val context = LocalContext.current
-    var query by remember { mutableStateOf("") }
+    val query = IslandUi.searchQuery
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val apps by AppIndex.apps.collectAsState()
@@ -235,75 +266,82 @@ internal fun SearchPanel(m: IslandMetrics, config: IslandConfig, actions: Island
     }
     val results = remember(query, apps, config) { SearchProvider.search(query, apps, config) }
 
-    Column(Modifier.fillMaxSize().padding(start = 14.dp, end = 14.dp, top = m.clearTop, bottom = 10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(12.dp)).background(Ios.Fill)
-                    .padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+    Column(Modifier.fillMaxSize().padding(top = m.clearTop)) {
+        // ---- "Search or Ask" bar
+        Row(
+            Modifier.fillMaxWidth().height(BarHeight).glass(BarShape).padding(start = 22.dp, end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) IText("Search or Ask", 20.sp, Color.White.copy(alpha = 0.45f))
+                BasicTextField(
+                    value = query,
+                    onValueChange = { IslandUi.searchQuery = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 20.sp),
+                    cursorBrush = SolidColor(Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let(actions::run) }),
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+            }
+            Box(
+                Modifier.size(40.dp).clip(CircleShape).clickable {
+                    if (query.isEmpty()) actions.voiceSearch() else IslandUi.searchQuery = ""
+                },
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Rounded.Search, null, tint = Ios.Gray, modifier = Modifier.size(19.dp))
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) IText("Search", 16.sp, Ios.Gray)
-                    BasicTextField(
-                        value = query,
-                        onValueChange = { query = it },
-                        singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 16.sp),
-                        cursorBrush = SolidColor(Ios.Blue),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                        keyboardActions = KeyboardActions(onGo = { results.firstOrNull()?.let(actions::run) }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    )
-                }
-                if (query.isNotEmpty()) {
-                    Icon(
-                        Icons.Rounded.Cancel, null, tint = Ios.Gray,
-                        modifier = Modifier.size(18.dp).clickable { query = "" },
-                    )
-                }
+                Icon(
+                    if (query.isEmpty()) Icons.Rounded.Mic else Icons.Rounded.Cancel, null,
+                    tint = Color.White.copy(alpha = if (query.isEmpty()) 0.75f else 0.5f),
+                    modifier = Modifier.size(if (query.isEmpty()) 26.dp else 22.dp),
+                )
             }
-            IText(
-                "Cancel", 16.sp, Ios.Blue,
-                modifier = Modifier.padding(start = 12.dp).clickable { actions.closeSearch() },
-            )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(PanelGap))
 
-        if (query.isBlank()) {
-            IText("SUGGESTIONS", 12.sp, Ios.Gray, FontWeight.SemiBold, Modifier.padding(start = 4.dp, bottom = 8.dp))
-            val suggestions = remember(apps, recent) {
-                val byPkg = apps.associateBy { it.packageName }
-                (recent.mapNotNull { byPkg[it] } + apps).distinctBy { it.packageName }.take(8)
-            }
-            suggestions.chunked(4).forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    row.forEach { app ->
+        // ---- app suggestions / results
+        Box(Modifier.fillMaxWidth().weight(1f).glass(PanelShape)) {
+            if (query.isBlank()) {
+                val suggestions = remember(apps, recent) {
+                    val byPkg = apps.associateBy { it.packageName }
+                    (recent.mapNotNull { byPkg[it] } + apps).distinctBy { it.packageName }.take(4)
+                }
+                Row(
+                    Modifier.fillMaxSize().padding(horizontal = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    suggestions.forEach { app ->
                         Column(
-                            Modifier.width(72.dp).clickable { actions.run(SearchResult.App(app)) },
+                            Modifier.width(78.dp).clip(RoundedCornerShape(16.dp))
+                                .clickable { actions.run(SearchResult.App(app)) }
+                                .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            AppIcon(app.packageName, 50.dp)
-                            Spacer(Modifier.height(4.dp))
-                            IText(app.label, 11.sp, Color.White)
+                            AppIcon(app.packageName, 60.dp)
+                            Spacer(Modifier.height(6.dp))
+                            IText(app.label, 13.sp, Color.White, FontWeight.Medium)
                         }
                     }
-                    repeat(4 - row.size) { Spacer(Modifier.width(72.dp)) }
+                    repeat(4 - suggestions.size) { Spacer(Modifier.width(78.dp)) }
                 }
-            }
-        } else {
-            LazyColumn(Modifier.fillMaxSize()) {
-                results.forEachIndexed { i, r ->
-                    if (i == 0 || results[i - 1].section != r.section) {
-                        item(key = "h-${r.section}") {
-                            IText(
-                                r.section.uppercase(), 12.sp, Ios.Gray, FontWeight.SemiBold,
-                                Modifier.padding(start = 4.dp, top = 8.dp, bottom = 4.dp),
-                            )
+            } else {
+                LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                    results.forEachIndexed { i, r ->
+                        if (i == 0 || results[i - 1].section != r.section) {
+                            item(key = "h-${r.section}") {
+                                IText(
+                                    r.section.uppercase(), 12.sp, Color.White.copy(alpha = 0.5f), FontWeight.SemiBold,
+                                    Modifier.padding(start = 6.dp, top = 8.dp, bottom = 4.dp),
+                                )
+                            }
                         }
+                        item(key = "r-$i") { ResultRow(r) { actions.run(r) } }
                     }
-                    item(key = "r-$i") { ResultRow(r) { actions.run(r) } }
+                    if (results.isEmpty()) {
+                        item { IText("No results", 15.sp, Color.White.copy(alpha = 0.5f), modifier = Modifier.padding(12.dp)) }
+                    }
                 }
             }
         }
