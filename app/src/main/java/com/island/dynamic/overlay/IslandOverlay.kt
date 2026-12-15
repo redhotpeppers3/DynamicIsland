@@ -168,12 +168,20 @@ class IslandOverlay(private val context: Context) {
         update()
     }
 
-    /** Search needs the keyboard, which needs a focusable window. */
+    /**
+     * Search needs the keyboard, which needs a focusable window. Like iOS, the screen behind it
+     * also blurs and dims (Android 12+ where the phone supports window blur).
+     */
     private fun setFocusable(focusable: Boolean) {
-        val flags = if (focusable) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        val blur = WindowManager.LayoutParams.FLAG_BLUR_BEHIND or WindowManager.LayoutParams.FLAG_DIM_BEHIND
+        val canBlur = Build.VERSION.SDK_INT >= 31 && wm.isCrossWindowBlurEnabled
+        var flags = if (focusable) params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        flags = if (focusable && canBlur) flags or blur else flags and blur.inv()
         if (flags == params.flags) return
         params.flags = flags
+        if (Build.VERSION.SDK_INT >= 31) params.blurBehindRadius = if (focusable && canBlur) px(26f) else 0
+        params.dimAmount = 0.18f
         update()
     }
 

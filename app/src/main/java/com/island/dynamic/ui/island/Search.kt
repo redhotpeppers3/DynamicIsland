@@ -39,7 +39,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
@@ -233,19 +232,25 @@ private val PanelShape = RoundedCornerShape(34.dp)
 internal fun searchHeight(m: IslandMetrics, typing: Boolean): Dp =
     m.clearTop + BarHeight + PanelGap + if (typing) 300.dp else AppsPanelHeight
 
-/** Frosted-glass look: translucent fill, soft top highlight, hairline rim. */
+/**
+ * Liquid-glass look: a light smoky tint you can see through, a soft sheen across the top and a
+ * bright rim that catches light on the top-left and bottom-right edges.
+ */
 private fun Modifier.glass(shape: Shape): Modifier = this
-    .shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black)
     .clip(shape)
-    .background(Brush.verticalGradient(listOf(Color(0xD93A3A40), Color(0xE0202024))))
+    .background(Color(0x66101014))
     .background(
         Brush.verticalGradient(
-            0f to Color.White.copy(alpha = 0.10f), 0.35f to Color.Transparent,
+            0f to Color.White.copy(alpha = 0.16f), 0.45f to Color.White.copy(alpha = 0.03f),
+            1f to Color.White.copy(alpha = 0.07f),
         ),
     )
     .border(
-        1.dp,
-        Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.32f), Color.White.copy(alpha = 0.06f))),
+        1.2.dp,
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.70f), 0.3f to Color.White.copy(alpha = 0.12f),
+            0.7f to Color.White.copy(alpha = 0.08f), 1f to Color.White.copy(alpha = 0.45f),
+        ),
         shape,
     )
 
